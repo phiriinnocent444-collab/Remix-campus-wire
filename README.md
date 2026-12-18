@@ -18,3 +18,9 @@ View your app in AI Studio: https://ai.studio/apps/dd96e2c1-a9d8-4e0a-9101-b0f2f
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## Campus Google Map
+
+The Map tab loads a real Google Map with no API key: an interactive embed centered on the selected Zambian campus, with roadmap, satellite, and hybrid views plus Open in Google Maps and Get Directions links.
+
+To enable the full Maps JavaScript API (custom markers and info windows), set `VITE_GOOGLE_MAPS_API_KEY`. If that key is missing or rejected, the map stays on the embed instead of showing an API-key error.

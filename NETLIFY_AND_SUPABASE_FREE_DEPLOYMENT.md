@@ -72,7 +72,8 @@ In Netlify Dashboard -> **Site Configuration** -> **Environment Variables**, ens
 ```env
 VITE_SUPABASE_URL=https://rflxrnpmmnkwnfgwldma.supabase.co
 VITE_SUPABASE_ANON_KEY=sb_publishable_yPHTFGSZev1yGACMZQsEgQ_zBLDIJRE
-VITE_GOOGLE_MAPS_API_KEY=AIzaSyBXZOIL2J_UckXJsUmXxQ0NHxRydEIw2Xs
+# Optional. The campus map works without it via a Google Maps embed.
+# VITE_GOOGLE_MAPS_API_KEY=
 ```
 
 ---

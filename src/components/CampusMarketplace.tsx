@@ -46,6 +46,7 @@ interface CampusMarketplaceProps {
   onOpenSellModal: () => void;
   onOpenCart: () => void;
   cartCount: number;
+  onViewProductOnMap?: (product: MarketplaceProduct) => void;
 }
 
 export const CampusMarketplace: React.FC<CampusMarketplaceProps> = ({
@@ -59,6 +60,7 @@ export const CampusMarketplace: React.FC<CampusMarketplaceProps> = ({
   onOpenSellModal,
   onOpenCart,
   cartCount,
+  onViewProductOnMap,
 }) => {
   const [activeView, setActiveView] = useState<'catalog' | 'orders' | 'my_listings'>('catalog');
   const [searchQuery, setSearchQuery] = useState('');
@@ -440,6 +442,18 @@ export const CampusMarketplace: React.FC<CampusMarketplaceProps> = ({
                         <div className="flex items-center gap-1 text-[11px] text-slate-400 pt-1">
                           <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
                           <span className="truncate">{product.campusLocation}</span>
+                          {onViewProductOnMap && (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onViewProductOnMap(product);
+                              }}
+                              className="ml-auto shrink-0 font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                            >
+                              Map
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>

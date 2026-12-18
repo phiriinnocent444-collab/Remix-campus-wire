@@ -29,6 +29,7 @@ interface PostDetailModalProps {
   onReport: (postId: string) => void;
   onToggleReaction?: (postId: string, commentId: string | undefined, reactionType: EmojiReactionType) => void;
   onMentionClick?: (alias: string) => void;
+  onViewOnMap?: (post: GossipPost) => void;
 }
 
 export const PostDetailModal: React.FC<PostDetailModalProps> = ({
@@ -42,6 +43,7 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
   onReport,
   onToggleReaction,
   onMentionClick,
+  onViewOnMap,
 }) => {
   const [commentInput, setCommentInput] = useState('');
   const [isAnonymousComment, setIsAnonymousComment] = useState(currentUser.isGhostMode);
@@ -160,6 +162,16 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
                     <MapPin className="w-3.5 h-3.5 text-amber-400" />
                     <span>{post.eventVenue}</span>
                   </span>
+                )}
+                {onViewOnMap && (post.eventVenue || post.campusBranch) && (
+                  <button
+                    type="button"
+                    onClick={() => onViewOnMap(post)}
+                    className="inline-flex items-center gap-1 font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    Google Maps
+                  </button>
                 )}
               </div>
             )}
