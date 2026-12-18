@@ -26,4 +26,5 @@
   NODE_VERSION = "20"
   VITE_SUPABASE_URL = "https://rflxrnpmmnkwnfgwldma.supabase.co"
   VITE_SUPABASE_ANON_KEY = "sb_publishable_yPHTFGSZev1yGACMZQsEgQ_zBLDIJRE"
-  VITE_GOOGLE_MAPS_API_KEY = "AIzaSyBXZOIL2J_UckXJsUmXxQ0NHxRydEIw2Xs"
+  # Optional. Leave unset to use the built-in keyless Google Maps embed.
+  # Set VITE_GOOGLE_MAPS_API_KEY in the Netlify UI to enable custom markers.

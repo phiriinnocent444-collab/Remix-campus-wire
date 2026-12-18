@@ -1,393 +1,436 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  APIProvider,
-  Map,
-  AdvancedMarker,
-  Pin,
-  InfoWindow,
-} from '@vis.gl/react-google-maps';
-import { CampusLocation, UniversityId } from '../types';
-import { CAMPUS_LOCATIONS } from '../data/campusLocationsAndEvents';
-import {
-  MapPin,
-  Navigation,
-  Compass,
-  Wifi,
-  Flame,
-  Search,
-  Building,
   BookOpen,
-  Trophy,
+  Building,
+  Calendar,
   Coffee,
-  Plus,
+  Compass,
   ExternalLink,
-  Layers,
+  Flame,
+  GraduationCap,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  Plus,
+  Search,
+  ShoppingBag,
+  Trophy,
 } from 'lucide-react';
+import { UNIVERSITIES } from '../data/mockData';
+import { getCampusTarget } from '../data/zambiaCampuses';
+import { GossipPost, UniversityId } from '../types';
+import { MarketplaceProduct } from '../types/marketplace';
+import { GoogleMapsCanvas } from './GoogleMapsCanvas';
+import {
+  CampusMapPin,
+  MapLayerId,
+  collectCampusMapPins,
+  filterCampusMapPins,
+  findPinForQuery,
+  pinDirectionsDestination,
+  pinSearchQuery,
+} from '../utils/campusMapPins';
+import {
+  GoogleMapType,
+  buildDirectionsUrl,
+  buildOpenInGoogleMapsUrl,
+  resolveGoogleMapsApiKey,
+} from '../utils/googleMaps';
+
+interface MapFocus {
+  token: number;
+  query: string;
+}
 
 interface CampusGoogleMapProps {
   selectedUniversity: UniversityId;
   onSelectUniversity: (uni: UniversityId) => void;
+  posts?: GossipPost[];
+  products?: MarketplaceProduct[];
+  focus?: MapFocus | null;
   onOpenComposerWithVenue?: (venueName: string, university: UniversityId) => void;
   onViewEventsForVenue?: (venueName: string) => void;
+  onOpenWhisper?: (postId: string) => void;
+  onOpenProduct?: (productId: string) => void;
 }
 
-// Center coordinates for Zambian Universities
-const UNIVERSITY_COORDINATES: Record<UniversityId, { lat: number; lng: number; zoom: number; label: string }> = {
-  all: { lat: -14.4500, lng: 28.3200, zoom: 7, label: 'All Zambian Campuses' },
-  unza: { lat: -15.3932, lng: 28.3305, zoom: 16, label: 'UNZA Great East Road' },
-  cbu: { lat: -12.8021, lng: 28.2328, zoom: 16, label: 'CBU Riverside Kitwe' },
-  nipa: { lat: -15.4245, lng: 28.3012, zoom: 17, label: 'NIPA Main Campus Lusaka' },
-  mulungushi: { lat: -14.4422, lng: 28.4505, zoom: 15, label: 'Mulungushi Great North Road' },
-  cavendish: { lat: -15.4188, lng: 28.3122, zoom: 17, label: 'Cavendish Longacres' },
-  lmmu: { lat: -15.3848, lng: 28.3585, zoom: 17, label: 'LMMU Chainama Campus' },
-  evelyn_hone: { lat: -15.4212, lng: 28.2915, zoom: 17, label: 'Evelyn Hone Church Road' },
-  zcas: { lat: -15.4152, lng: 28.2888, zoom: 17, label: 'ZCAS University Lusaka' },
-  apex: { lat: -15.4300, lng: 28.3200, zoom: 16, label: 'Apex Medical University' },
-  mukuba: { lat: -12.8100, lng: 28.2100, zoom: 15, label: 'Mukuba University Kitwe' },
-  nkrumah: { lat: -14.4300, lng: 28.4600, zoom: 15, label: 'Kwame Nkrumah University' },
-  eden: { lat: -15.3600, lng: 28.2500, zoom: 15, label: 'Eden University Barlastone' },
-};
+const LAYERS: { id: MapLayerId; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'campus', label: 'Campuses' },
+  { id: 'hotspot', label: 'Hotspots' },
+  { id: 'hostel', label: 'Hostels' },
+  { id: 'library', label: 'Libraries' },
+  { id: 'sports', label: 'Sports' },
+  { id: 'food', label: 'Food' },
+  { id: 'event', label: 'Events' },
+  { id: 'whisper', label: 'Whispers' },
+  { id: 'marketplace', label: 'Store' },
+];
+
+function layerIcon(kind: string) {
+  switch (kind) {
+    case 'campus':
+      return <GraduationCap className="w-3.5 h-3.5" />;
+    case 'hotspot':
+      return <Flame className="w-3.5 h-3.5" />;
+    case 'hostel':
+      return <Building className="w-3.5 h-3.5" />;
+    case 'library':
+      return <BookOpen className="w-3.5 h-3.5" />;
+    case 'sports':
+      return <Trophy className="w-3.5 h-3.5" />;
+    case 'food':
+      return <Coffee className="w-3.5 h-3.5" />;
+    case 'event':
+      return <Calendar className="w-3.5 h-3.5" />;
+    case 'whisper':
+      return <MessageSquare className="w-3.5 h-3.5" />;
+    case 'marketplace':
+      return <ShoppingBag className="w-3.5 h-3.5" />;
+    default:
+      return <MapPin className="w-3.5 h-3.5" />;
+  }
+}
 
 export const CampusGoogleMap: React.FC<CampusGoogleMapProps> = ({
   selectedUniversity,
   onSelectUniversity,
+  posts = [],
+  products = [],
+  focus,
   onOpenComposerWithVenue,
   onViewEventsForVenue,
+  onOpenWhisper,
+  onOpenProduct,
 }) => {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || 'AIzaSyBXZOIL2J_UckXJsUmXxQ0NHxRydEIw2Xs';
-
-  const [selectedLocation, setSelectedLocation] = useState<CampusLocation | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const apiKey = resolveGoogleMapsApiKey(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
+  const [mapType, setMapType] = useState<GoogleMapType>('roadmap');
+  const [layer, setLayer] = useState<MapLayerId>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [mapType, setMapType] = useState<'roadmap' | 'satellite' | 'hybrid'>('roadmap');
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [externalQuery, setExternalQuery] = useState<string | null>(null);
 
-  // Active target center
-  const targetCoordinates = UNIVERSITY_COORDINATES[selectedUniversity] || UNIVERSITY_COORDINATES.unza;
+  const allPins = useMemo(() => collectCampusMapPins({ posts, products }), [posts, products]);
+  const visiblePins = useMemo(
+    () => filterCampusMapPins(allPins, { university: selectedUniversity, layer, search: searchQuery }),
+    [allPins, selectedUniversity, layer, searchQuery]
+  );
 
-  // Filtered locations
-  const filteredLocations = useMemo(() => {
-    return CAMPUS_LOCATIONS.filter((loc) => {
-      const matchUni = selectedUniversity === 'all' || loc.university === selectedUniversity;
-      const matchCat = selectedCategory === 'all' || loc.category === selectedCategory;
-      const matchSearch =
-        searchQuery === '' ||
-        loc.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        loc.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (loc.popularWhisper && loc.popularWhisper.toLowerCase().includes(searchQuery.toLowerCase()));
+  const selectedPin = allPins.find((pin) => pin.id === selectedPinId) ?? null;
+  const campus = getCampusTarget(selectedUniversity);
+  const focusToken = useRef<number | null>(null);
 
-      return matchUni && matchCat && matchSearch;
-    });
-  }, [selectedUniversity, selectedCategory, searchQuery]);
+  useEffect(() => {
+    if (focus && focus.token !== focusToken.current) return;
+    setSelectedPinId(null);
+    setExternalQuery(null);
+  }, [selectedUniversity]);
 
-  // Marker Pin Color by Category
-  const getMarkerPinColors = (category: CampusLocation['category']) => {
-    switch (category) {
-      case 'hotspot':
-        return { background: '#f59e0b', glyphColor: '#ffffff', borderColor: '#b45309' }; // Amber
-      case 'hostel':
-        return { background: '#8b5cf6', glyphColor: '#ffffff', borderColor: '#6d28d9' }; // Purple
-      case 'library':
-        return { background: '#0284c7', glyphColor: '#ffffff', borderColor: '#0369a1' }; // Blue
-      case 'sports':
-        return { background: '#10b981', glyphColor: '#ffffff', borderColor: '#047857' }; // Emerald
-      case 'food':
-        return { background: '#f43f5e', glyphColor: '#ffffff', borderColor: '#be123c' }; // Rose
-      default:
-        return { background: '#059669', glyphColor: '#ffffff', borderColor: '#064e3b' };
-    }
-  };
+  useEffect(() => {
+    if (!focus?.query || focusToken.current === focus.token) return;
+    focusToken.current = focus.token;
+    setLayer('all');
+    setSearchQuery('');
+    const match = findPinForQuery(allPins, focus.query, selectedUniversity);
+    setSelectedPinId(match?.id ?? null);
+    setExternalQuery(match ? null : focus.query);
+  }, [focus?.token, focus?.query, allPins, selectedUniversity]);
 
-  const getCategoryIcon = (cat: string) => {
-    switch (cat) {
-      case 'hotspot':
-        return <Flame className="w-3.5 h-3.5" />;
-      case 'hostel':
-        return <Building className="w-3.5 h-3.5" />;
-      case 'library':
-        return <BookOpen className="w-3.5 h-3.5" />;
-      case 'sports':
-        return <Trophy className="w-3.5 h-3.5" />;
-      case 'food':
-        return <Coffee className="w-3.5 h-3.5" />;
-      default:
-        return <MapPin className="w-3.5 h-3.5" />;
-    }
+  useEffect(() => {
+    if (!selectedPinId) return;
+    document.getElementById(`map-pin-${selectedPinId}`)?.scrollIntoView({ block: 'nearest' });
+  }, [selectedPinId, visiblePins.length]);
+
+  const pinCampus = selectedPin ? getCampusTarget(selectedPin.university) : campus;
+  const camera = selectedPin
+    ? {
+        lat: selectedPin.lat,
+        lng: selectedPin.lng,
+        zoom: selectedPin.kind === 'campus' ? pinCampus.zoom : 17,
+      }
+    : { lat: campus.lat, lng: campus.lng, zoom: campus.zoom };
+  const mapPins =
+    selectedPin && !visiblePins.some((pin) => pin.id === selectedPin.id)
+      ? [selectedPin, ...visiblePins]
+      : visiblePins;
+
+  const embedQuery = selectedPin?.mapsQuery ?? externalQuery ?? campus.mapsQuery;
+  const embedPlaceQuery = selectedPin ? selectedPin.preferPlaceQuery : true;
+  const openQuery = selectedPin ? pinSearchQuery(selectedPin) : externalQuery ?? campus.mapsQuery;
+  const directionsQuery = selectedPin ? pinDirectionsDestination(selectedPin) : externalQuery ?? campus.mapsQuery;
+  const placeLabel = selectedPin?.name ?? (selectedUniversity === 'all' ? 'All Zambian universities' : campus.mapsQuery);
+
+  const selectUniversity = (id: UniversityId) => {
+    setSelectedPinId(null);
+    setExternalQuery(null);
+    onSelectUniversity(id);
   };
 
   return (
-    <div className="space-y-4">
-      {/* Campus Map Header & Controls */}
+    <div className="space-y-4 w-full min-w-0 max-w-full">
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white flex items-center justify-center shadow-sm shrink-0">
               <Compass className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 className="font-display font-bold text-lg text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
                 <span>Zambian Campus Google Map</span>
                 <span className="text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-                  Live Landmarks
+                  Live Google Maps
                 </span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Explore student hotspots, hostels, libraries, and live whispers across Zambian universities
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                {placeLabel}
               </p>
             </div>
           </div>
 
-          {/* Map Type Switcher */}
-          <div className="flex items-center gap-1.5 self-start md:self-auto bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <button
-              onClick={() => setMapType('roadmap')}
-              className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                mapType === 'roadmap'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+              {(['roadmap', 'satellite', 'hybrid'] as GoogleMapType[]).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setMapType(type)}
+                  className={`px-3 py-1 text-xs font-semibold rounded-lg capitalize cursor-pointer ${
+                    mapType === type
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+            <a
+              href={buildOpenInGoogleMapsUrl(openQuery)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white"
             >
-              Roadmap
-            </button>
-            <button
-              onClick={() => setMapType('satellite')}
-              className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                mapType === 'satellite'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              <ExternalLink className="w-3.5 h-3.5" />
+              Open in Google Maps
+            </a>
+            <a
+              href={buildDirectionsUrl(directionsQuery)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:border-emerald-500"
             >
-              Satellite
-            </button>
-            <button
-              onClick={() => setMapType('hybrid')}
-              className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                mapType === 'hybrid'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Hybrid
-            </button>
+              <Navigation className="w-3.5 h-3.5 text-emerald-500" />
+              Get directions
+            </a>
           </div>
         </div>
 
-        {/* Filters Row */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search campus spot, hostel, library, cafe..."
-              className="w-full pl-9 pr-3.5 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
-
-          {/* Category Filter Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { id: 'all', label: 'All Spots' },
-              { id: 'hotspot', label: 'Banter Hotspots' },
-              { id: 'hostel', label: 'Hostels & Halls' },
-              { id: 'library', label: 'Libraries & Labs' },
-              { id: 'sports', label: 'Sports & Courts' },
-              { id: 'food', label: 'Food & Chill' },
-            ].map((cat) => (
+        <div className="flex w-full max-w-full gap-2 overflow-x-auto pb-1">
+          {UNIVERSITIES.map((uni) => {
+            const active = selectedUniversity === uni.id;
+            return (
               <button
-                key={cat.id}
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer flex items-center gap-1 ${
-                  selectedCategory === cat.id
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                key={uni.id}
+                type="button"
+                onClick={() => selectUniversity(uni.id)}
+                className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer border ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-500/50'
                 }`}
               >
-                {getCategoryIcon(cat.id)}
-                <span>{cat.label}</span>
+                {uni.shortName}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search campus, hostel, event, whisper, or store drop..."
+              className="w-full pl-9 pr-3.5 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+          <div className="flex w-full max-w-full gap-1.5 overflow-x-auto pb-1">
+            {LAYERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setLayer(item.id)}
+                className={`shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg border cursor-pointer inline-flex items-center gap-1 ${
+                  layer === item.id
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {layerIcon(item.id)}
+                <span>{item.label}</span>
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Main Map + Side Landmark Tray Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Google Map Viewport */}
-        <div className="lg:col-span-8 bg-slate-100 dark:bg-slate-900 rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm relative h-[540px] sm:h-[620px]">
-          <APIProvider apiKey={apiKey} language="en" region="ZM">
-            <Map
-              mapId="DEMO_MAP_ID"
-              internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-              center={{ lat: targetCoordinates.lat, lng: targetCoordinates.lng }}
-              zoom={targetCoordinates.zoom}
-              mapTypeId={mapType}
-              gestureHandling="greedy"
-              disableDefaultUI={false}
-              fullscreenControl={true}
-              zoomControl={true}
-              style={{ width: '100%', height: '100%' }}
-            >
-              {filteredLocations.map((location) => {
-                const pinColors = getMarkerPinColors(location.category);
-                return (
-                  <AdvancedMarker
-                    key={location.id}
-                    position={{ lat: location.lat, lng: location.lng }}
-                    onClick={() => setSelectedLocation(location)}
-                    title={location.name}
-                  >
-                    <Pin
-                      background={pinColors.background}
-                      glyphColor={pinColors.glyphColor}
-                      borderColor={pinColors.borderColor}
-                      scale={1.1}
-                    />
-                  </AdvancedMarker>
-                );
-              })}
-
-              {/* InfoWindow for Selected Landmark */}
-              {selectedLocation && (
-                <InfoWindow
-                  position={{ lat: selectedLocation.lat, lng: selectedLocation.lng }}
-                  onCloseClick={() => setSelectedLocation(null)}
-                  maxWidth={320}
-                >
-                  <div className="p-1 space-y-2.5 text-slate-900 font-sans">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                        <span>{selectedLocation.university.toUpperCase()}</span>
-                        <span>·</span>
-                        <span>{selectedLocation.campusBranch}</span>
-                      </div>
-                      <h3 className="font-bold text-sm text-slate-900 leading-tight">
-                        {selectedLocation.name}
-                      </h3>
-                    </div>
-
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {selectedLocation.description}
-                    </p>
-
-                    {selectedLocation.wiFiStatus && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 px-2 py-1 rounded-md border border-blue-200">
-                        <Wifi className="w-3.5 h-3.5 shrink-0" />
-                        <span>{selectedLocation.wiFiStatus}</span>
-                      </div>
-                    )}
-
-                    {selectedLocation.popularWhisper && (
-                      <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-1.5">
-                        <Flame className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                        <span className="text-[11px] italic">"{selectedLocation.popularWhisper}"</span>
-                      </div>
-                    )}
-
-                    {/* Action buttons inside InfoWindow */}
-                    <div className="pt-1 flex flex-col gap-1.5">
-                      {onOpenComposerWithVenue && (
-                        <button
-                          onClick={() => {
-                            onOpenComposerWithVenue(selectedLocation.name, selectedLocation.university);
-                            setSelectedLocation(null);
-                          }}
-                          className="w-full py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Spill Tea at this Spot</span>
-                        </button>
-                      )}
-
-                      <a
-                        href={`https://www.google.com/maps/dir/?api=1&destination=${selectedLocation.lat},${selectedLocation.lng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-colors text-center"
-                      >
-                        <Navigation className="w-3.5 h-3.5 text-slate-600" />
-                        <span>Google Maps Directions</span>
-                        <ExternalLink className="w-3 h-3 text-slate-400" />
-                      </a>
-                    </div>
-                  </div>
-                </InfoWindow>
-              )}
-            </Map>
-          </APIProvider>
-
-          {/* Floating Campus Quick Jump Overlay */}
-          <div className="absolute top-3 left-3 z-10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-md text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>{targetCoordinates.label}</span>
+        <div className="lg:col-span-8 bg-[#0b1220] rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm relative h-[min(70vh,540px)] sm:h-[620px]">
+          <GoogleMapsCanvas
+            apiKey={apiKey}
+            mapType={mapType}
+            camera={camera}
+            embedQuery={embedQuery}
+            embedPlaceQuery={embedPlaceQuery}
+            pins={mapPins}
+            selectedPin={selectedPin}
+            onSelectPin={setSelectedPinId}
+            onClearPin={() => setSelectedPinId(null)}
+            onOpenComposerWithVenue={onOpenComposerWithVenue}
+          />
+          <div className="absolute top-3 left-3 z-20 max-w-[70%] pointer-events-none">
+            <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-md text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="truncate">{placeLabel}</span>
+            </div>
           </div>
         </div>
 
-        {/* Side Landmark Tray */}
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col h-[540px] sm:h-[620px]">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-            <div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-emerald-600" />
-                <span>Campus Hotspots ({filteredLocations.length})</span>
-              </h3>
-              <p className="text-[11px] text-slate-500">Tap to fly map and inspect whispers</p>
-            </div>
+        <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col h-auto lg:h-[620px] max-h-[620px]">
+          <div className="pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-emerald-500" />
+              Places ({visiblePins.length})
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Tap a place to center Google Maps. All Campuses shows every university plus located events.
+            </p>
           </div>
 
-          {/* Scrollable Location List */}
-          <div className="flex-1 overflow-y-auto space-y-2.5 pt-3 pr-1">
-            {filteredLocations.length === 0 ? (
+          {selectedPin && (
+            <div className="mt-3 p-3 rounded-2xl border border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/30 shrink-0 space-y-2">
+              <div className="flex items-start gap-2">
+                <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  {layerIcon(selectedPin.kind)}
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-bold text-xs text-slate-900 dark:text-white leading-tight">{selectedPin.name}</h4>
+                  <p className="text-[10px] uppercase text-slate-500">{selectedPin.university} · {selectedPin.kind}</p>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-3">{selectedPin.description}</p>
+              {selectedPin.detail && (
+                <p className="text-[10px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50 rounded-lg px-2 py-1">
+                  {selectedPin.detail}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                <a
+                  href={buildOpenInGoogleMapsUrl(pinSearchQuery(selectedPin))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600 text-white"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Google Maps
+                </a>
+                <a
+                  href={buildDirectionsUrl(pinDirectionsDestination(selectedPin))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Directions
+                </a>
+                {onOpenComposerWithVenue && selectedPin.university !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenComposerWithVenue(selectedPin.name, selectedPin.university)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Spill tea
+                  </button>
+                )}
+                {selectedPin.kind === 'event' && onViewEventsForVenue && (
+                  <button
+                    type="button"
+                    onClick={() => onViewEventsForVenue(selectedPin.campusBranch)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <Calendar className="w-3 h-3" />
+                    Events
+                  </button>
+                )}
+                {selectedPin.kind === 'whisper' && selectedPin.sourceId && onOpenWhisper && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWhisper(selectedPin.sourceId as string)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    Open whisper
+                  </button>
+                )}
+                {selectedPin.kind === 'marketplace' && selectedPin.sourceId && onOpenProduct && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProduct(selectedPin.sourceId as string)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3 h-3" />
+                    Open listing
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto space-y-2 pt-3 pr-1 min-h-[220px]">
+            {visiblePins.length === 0 ? (
               <div className="text-center py-12 text-slate-400 text-xs">
-                No campus locations match your filter or search.
+                No places match that campus, layer, or search.
               </div>
             ) : (
-              filteredLocations.map((loc) => {
-                const isSelected = selectedLocation?.id === loc.id;
+              visiblePins.map((pin) => {
+                const active = selectedPin?.id === pin.id;
                 return (
-                  <div
-                    key={loc.id}
-                    onClick={() => setSelectedLocation(loc)}
-                    className={`p-3 rounded-2xl border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 dark:border-emerald-700 shadow-sm'
-                        : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  <button
+                    key={pin.id}
+                    id={`map-pin-${pin.id}`}
+                    type="button"
+                    onClick={() => {
+                      setExternalQuery(null);
+                      setSelectedPinId(pin.id);
+                    }}
+                    className={`w-full text-left p-3 rounded-2xl border cursor-pointer ${
+                      active
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500'
+                        : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                            isSelected
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-300 shadow-2xs'
-                          }`}
-                        >
-                          {getCategoryIcon(loc.category)}
-                        </div>
-                        <div>
-                          <h4 className="font-bold text-xs text-slate-900 dark:text-white leading-tight">
-                            {loc.name}
-                          </h4>
-                          <span className="text-[10px] text-slate-500 uppercase">
-                            {loc.university} · {loc.campusBranch}
-                          </span>
-                        </div>
+                    <div className="flex items-center gap-2">
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          active ? 'bg-emerald-600 text-white' : 'bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {layerIcon(pin.kind)}
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-xs text-slate-900 dark:text-white leading-tight truncate">{pin.name}</h4>
+                        <span className="text-[10px] text-slate-500 uppercase">
+                          {pin.university} · {pin.campusBranch}
+                        </span>
                       </div>
                     </div>
-
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-2 line-clamp-2 leading-relaxed">
-                      {loc.description}
-                    </p>
-
-                    {loc.popularWhisper && (
-                      <div className="mt-2 text-[10px] font-medium text-amber-800 dark:text-amber-300 flex items-center gap-1 bg-amber-50/80 dark:bg-amber-950/40 p-1.5 rounded-lg border border-amber-200/60 dark:border-amber-900/40">
-                        <Flame className="w-3 h-3 text-rose-500 shrink-0" />
-                        <span className="truncate">{loc.popularWhisper}</span>
-                      </div>
+                    {pin.detail && (
+                      <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400 truncate">{pin.detail}</p>
                     )}
-                  </div>
+                  </button>
                 );
               })
             )}

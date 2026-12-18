@@ -43,6 +43,7 @@ interface GossipFeedProps {
   cornVideos?: CornVideo[];
   onSelectCornVideo?: (video: CornVideo) => void;
   onOpenCornHub?: () => void;
+  onViewPostOnMap?: (post: GossipPost) => void;
 }
 
 export const GossipFeed: React.FC<GossipFeedProps> = ({
@@ -61,6 +62,7 @@ export const GossipFeed: React.FC<GossipFeedProps> = ({
   cornVideos,
   onSelectCornVideo,
   onOpenCornHub,
+  onViewPostOnMap,
 }) => {
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -132,6 +134,19 @@ export const GossipFeed: React.FC<GossipFeedProps> = ({
                     <span aria-hidden="true" className="text-slate-600">·</span>
                     <span className="text-slate-300">{post.campusBranch}</span>
                   </>
+                )}
+                {onViewPostOnMap && (post.eventVenue || post.campusBranch) && (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onViewPostOnMap(post);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                  >
+                    <MapPin className="w-3 h-3" />
+                    Map
+                  </button>
                 )}
                 <span aria-hidden="true" className="text-slate-600">·</span>
                 <span className="capitalize text-slate-400">{post.category}</span>

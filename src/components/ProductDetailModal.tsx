@@ -23,6 +23,7 @@ interface ProductDetailModalProps {
   onAddToCart: (product: MarketplaceProduct, quantity: number) => void;
   onBuyNow: (product: MarketplaceProduct, quantity: number) => void;
   onContactSeller?: (sellerAlias: string) => void;
+  onViewOnMap?: (product: MarketplaceProduct) => void;
 }
 
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
@@ -31,6 +32,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onAddToCart,
   onBuyNow,
   onContactSeller,
+  onViewOnMap,
 }) => {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
@@ -195,6 +197,16 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <div>
                     <span className="font-semibold text-white block">Campus Pickup & Delivery Point</span>
                     <span className="text-slate-400 text-[11px]">{product.campusLocation}</span>
+                    {onViewOnMap && (
+                      <button
+                        type="button"
+                        onClick={() => onViewOnMap(product)}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                      >
+                        <MapPin className="w-3 h-3" />
+                        Open on Google Maps
+                      </button>
+                    )}
                   </div>
                 </div>
 

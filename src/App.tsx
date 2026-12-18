@@ -203,8 +203,8 @@ export default function App() {
   const [isSafetyModalOpen, setIsSafetyModalOpen] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
-  const [isGmpQuotaExceeded, setIsGmpQuotaExceeded] = useState(false);
   const [presetVenue, setPresetVenue] = useState<{ name: string; university: UniversityId } | null>(null);
+  const [mapFocus, setMapFocus] = useState<{ token: number; query: string } | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
@@ -742,21 +742,10 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Google Maps Demo Key Quota Defense listener
-    const handleGmpQuota = () => {
-      setIsGmpQuotaExceeded(true);
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('gmp-quota-exceeded', handleGmpQuota);
-    }
-
     return () => {
       supabase.removeChannel(postsChannel);
       supabase.removeChannel(messagesChannel);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('gmp-quota-exceeded', handleGmpQuota);
-      }
     };
   }, []);
 
@@ -1316,36 +1305,23 @@ export default function App() {
     setIsComposerOpen(true);
   };
 
-  const handleViewVenueOnMap = (venueName: string, university: UniversityId) => {
+  const openPlaceOnMap = (query: string, university: UniversityId) => {
     if (university !== 'all') {
       setSelectedUniversity(university);
     }
+    setMapFocus({ token: Date.now(), query });
     setActiveTab('map');
-    showToast(`Viewing ${venueName} on Campus Google Map 📍`);
+    showToast(`Opening ${query} on Google Maps`);
+  };
+
+  const handleViewVenueOnMap = (venueName: string, university: UniversityId) => {
+    openPlaceOnMap(venueName, university);
   };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors relative">
       {/* Living Atmospheric Environmental Background */}
       <LiveEnvironmentalBackground />
-
-      {/* Google Maps Demo Key Quota Defense Banner */}
-      {isGmpQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
 
       {/* Toast Notification Banner */}
       {toastMessage && (
@@ -1612,6 +1588,9 @@ export default function App() {
                   cornVideos={cornVideos}
                   onSelectCornVideo={(v) => setSelectedCornVideo(v)}
                   onOpenCornHub={() => setActiveTab('cinema')}
+                  onViewPostOnMap={(post) =>
+                    openPlaceOnMap(post.eventVenue || post.campusBranch || post.title, post.university)
+                  }
                 />
             </div>
 
@@ -1809,10 +1788,21 @@ export default function App() {
           <CampusGoogleMap
             selectedUniversity={selectedUniversity}
             onSelectUniversity={setSelectedUniversity}
+            posts={posts}
+            products={marketplaceProducts}
+            focus={mapFocus}
             onOpenComposerWithVenue={handleOpenComposerWithVenue}
             onViewEventsForVenue={(venue) => {
               setActiveTab('calendar');
               showToast(`Showing events for ${venue}`);
+            }}
+            onOpenWhisper={(postId) => {
+              const post = posts.find((item) => item.id === postId);
+              if (post) setSelectedPostForDetail(post);
+            }}
+            onOpenProduct={(productId) => {
+              const product = marketplaceProducts.find((item) => item.id === productId);
+              if (product) setSelectedMarketplaceProduct(product);
             }}
           />
         )}
@@ -1884,6 +1874,9 @@ export default function App() {
                 bookmarkedIds={currentUser.bookmarkedPostIds}
                 onReport={handleReport}
                 onOpenComposer={() => setIsComposerOpen(true)}
+                onViewPostOnMap={(post) =>
+                  openPlaceOnMap(post.eventVenue || post.campusBranch || post.title, post.university)
+                }
               />
             )}
           </div>
@@ -1933,6 +1926,7 @@ export default function App() {
             onOpenSellModal={() => setIsSellModalOpen(true)}
             onOpenCart={() => setIsCartOpen(true)}
             cartCount={cartItems.reduce((acc, i) => acc + i.quantity, 0)}
+            onViewProductOnMap={(product) => openPlaceOnMap(product.campusLocation, product.university)}
           />
         )}
 
@@ -2031,6 +2025,9 @@ export default function App() {
             setIsGiftsModalOpen(true);
           }
         }}
+        onViewOnMap={(post) =>
+          openPlaceOnMap(post.eventVenue || post.campusBranch || post.title, post.university)
+        }
       />
 
       <GiftsModal
@@ -2092,6 +2089,7 @@ export default function App() {
             setActiveTab('messages');
           }
         }}
+        onViewOnMap={(product) => openPlaceOnMap(product.campusLocation, product.university)}
       />
 
       <CartDrawer
